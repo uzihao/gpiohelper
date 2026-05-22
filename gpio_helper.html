@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GPIO 排列序号换算工具</title>
+
+  <!-- Vue3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: "Microsoft YaHei", sans-serif;
+      background: #f5f7fb;
+      color: #222;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+    }
+
+    h2 {
+      margin-top: 0;
+      margin-bottom: 20px;
+      font-size: 22px;
+    }
+
+    .row {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: bold;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #d0d7e2;
+      border-radius: 10px;
+      font-size: 16px;
+      outline: none;
+      transition: 0.2s;
+    }
+
+    input:focus,
+    select:focus {
+      border-color: #409eff;
+      box-shadow: 0 0 0 3px rgba(64,158,255,0.15);
+    }
+
+    .result {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: bold;
+      line-height: 1.8;
+    }
+
+    .success {
+      background: #ecf9f0;
+      color: #1f8f49;
+      border: 1px solid #8de0ac;
+    }
+
+    .error {
+      background: #fff1f0;
+      color: #d93025;
+      border: 1px solid #ffb3ad;
+    }
+
+    .big-status {
+      grid-column: 1 / -1;
+      min-height: 140px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 28px;
+      font-weight: bold;
+      border-radius: 20px;
+      transition: 0.3s;
+    }
+
+    .status-ok {
+      background: linear-gradient(135deg, #e8fff1, #d9fbe7);
+      color: #178344;
+      border: 2px solid #8fe0ae;
+    }
+
+    .status-error {
+      background: linear-gradient(135deg, #fff1f0, #ffe3e1);
+      color: #d93025;
+      border: 2px solid #ffb3ad;
+    }
+
+    .formula {
+      margin-top: 10px;
+      font-size: 15px;
+      color: #666;
+      line-height: 1.8;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+
+      .big-status {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <div class="container">
+
+      <!-- 正向换算 -->
+      <div class="card">
+        <h2>GPIO → 排列序号</h2>
+
+        <div class="row">
+          <label>BANK</label>
+          <input type="number" v-model="bank" min="0" />
+        </div>
+
+        <div class="row">
+          <label>M</label>
+          <select v-model="m">
+            <option>A</option>
+            <option>B</option>
+            <option>C</option>
+            <option>D</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label>N</label>
+          <input type="number" v-model="n" min="0" max="7" />
+        </div>
+
+        <div
+          class="result"
+          :class="gpioValid ? 'success' : 'error'"
+        >
+          <template v-if="gpioValid">
+            排列序号：{{ gpioToIndex }}
+
+            <div class="formula">
+              {{ bank }} × 32 + {{ mMap[m] }} × 8 + {{ n }}
+              = {{ gpioToIndex }}
+            </div>
+          </template>
+
+          <template v-else>
+            输入无效：<br>
+            BANK ≥ 0，N 必须在 0~7
+          </template>
+        </div>
+      </div>
+
+      <!-- 反向换算 -->
+      <div class="card">
+        <h2>排列序号 → GPIO</h2>
+
+        <div class="row">
+          <label>排列序号</label>
+          <input type="number" v-model="indexValue" min="0" />
+        </div>
+
+        <div
+          class="result"
+          :class="indexValid ? 'success' : 'error'"
+        >
+          <template v-if="indexValid">
+            GPIO{{ reverse.bank }}_{{ reverse.m }}{{ reverse.n }}
+
+            <div class="formula">
+              BANK = {{ reverse.bank }}<br>
+              M = {{ reverse.m }}<br>
+              N = {{ reverse.n }}
+            </div>
+          </template>
+
+          <template v-else>
+            请输入有效的排列序号（≥ 0）
+          </template>
+        </div>
+      </div>
+
+      <!-- 状态区 -->
+      <div
+        class="big-status"
+        :class="allOk ? 'status-ok' : 'status-error'"
+      >
+        <div v-if="allOk">
+          ✅ 换算成功，数据有效
+        </div>
+
+        <div v-else>
+          ❌ 存在输入错误，请检查参数范围
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+
+    createApp({
+      data() {
+        return {
+          bank: 1,
+          m: 'D',
+          n: 0,
+
+          indexValue: 56,
+
+          mMap: {
+            A: 0,
+            B: 1,
+            C: 2,
+            D: 3
+          }
+        };
+      },
+
+      computed: {
+        gpioValid() {
+          return (
+            this.bank >= 0 &&
+            this.n >= 0 &&
+            this.n <= 7
+          );
+        },
+
+        gpioToIndex() {
+          if (!this.gpioValid) return '-';
+
+          return (
+            Number(this.bank) * 32 +
+            this.mMap[this.m] * 8 +
+            Number(this.n)
+          );
+        },
+
+        indexValid() {
+          return this.indexValue >= 0;
+        },
+
+        reverse() {
+          if (!this.indexValid) {
+            return {};
+          }
+
+          const value = Number(this.indexValue);
+
+          const bank = Math.floor(value / 32);
+          const remain = value % 32;
+
+          const mIndex = Math.floor(remain / 8);
+          const n = remain % 8;
+
+          const mList = ['A', 'B', 'C', 'D'];
+
+          return {
+            bank,
+            m: mList[mIndex],
+            n
+          };
+        },
+
+        allOk() {
+          return this.gpioValid && this.indexValid;
+        }
+      },
+
+      watch: {
+        bank() {
+          this.syncFromGPIO();
+        },
+        m() {
+          this.syncFromGPIO();
+        },
+        n() {
+          this.syncFromGPIO();
+        },
+        indexValue() {
+          this.syncFromIndex();
+        }
+      },
+
+      methods: {
+        syncFromGPIO() {
+          if (!this.gpioValid) return;
+
+          const val =
+            Number(this.bank) * 32 +
+            this.mMap[this.m] * 8 +
+            Number(this.n);
+
+          if (Number(this.indexValue) !== val) {
+            this.indexValue = val;
+          }
+        },
+
+        syncFromIndex() {
+          if (!this.indexValid) return;
+
+          const value = Number(this.indexValue);
+
+          const bank = Math.floor(value / 32);
+          const remain = value % 32;
+
+          const mIndex = Math.floor(remain / 8);
+          const n = remain % 8;
+
+          const mList = ['A', 'B', 'C', 'D'];
+
+          if (
+            this.bank !== bank ||
+            this.m !== mList[mIndex] ||
+            this.n !== n
+          ) {
+            this.bank = bank;
+            this.m = mList[mIndex];
+            this.n = n;
+          }
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
